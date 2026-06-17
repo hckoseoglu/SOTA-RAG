@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Env / secrets
+.env
+
+# External data / repos (large; fetched, not committed)
+external/
+data/crag_raw/
+
+# OS
+.DS_Store

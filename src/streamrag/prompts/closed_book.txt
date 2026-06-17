@@ -1,0 +1,9 @@
+You are given an Audio Question and the time when it was asked in the Pacific Time Zone (PT), referred to as "Query Time". The query time is formatted as "mm/dd/yyyy, hh:mm:ss PT". Your task is to answer the question in as few words as possible.
+Please follow these guidelines when formulating your answer:
+1. If the question contains a false premise or assumption, answer "invalid question".
+2. If you are uncertain or don't know the answer, respond with "I don't know".
+### Question
+{query}
+### Query Time
+{query_time}
+### Answer

@@ -1,0 +1,75 @@
+"""Central config: model ids, latency constants, paths, thresholds.
+
+Everything tunable lives here so the trigger model (and other knobs) can be
+swapped in one place (CLAUDE.md §8).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()  # best-effort: load ANTHROPIC_API_KEY from .env if present
+except Exception:  # python-dotenv not installed yet
+    pass
+
+# ---- Paths -------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "data"
+CRAG_RAW = DATA / "crag_raw" / "crag_task_1_and_2_dev_v4.jsonl.bz2"
+SNIPPET_CORPUS = DATA / "crag_raw" / "snippet_corpus.jsonl"
+EVAL_SET = DATA / "eval_set.jsonl"
+PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+
+# ---- Models (swap here only) -------------------------------------------------
+# Per-block trigger is called many times -> cheap/fast Haiku.
+# Answer + judge favor accuracy -> Sonnet. (Upgrade path: fine-tuned trigger.)
+TRIGGER_MODEL = "claude-haiku-4-5-20251001"
+ANSWER_MODEL = "claude-sonnet-4-6"
+JUDGE_MODEL = "claude-sonnet-4-6"
+
+# ---- Determinism -------------------------------------------------------------
+TRIGGER_TEMPERATURE = 0.0
+ANSWER_TEMPERATURE = 0.0
+JUDGE_TEMPERATURE = 0.0
+TRIGGER_MAX_TOKENS = 128
+ANSWER_MAX_TOKENS = 256
+JUDGE_MAX_TOKENS = 256
+
+# ---- Streaming + latency accounting (seconds) — CLAUDE.md §6; paper Table 3 ---
+# First-token latency = Query Gen + Tool Results Gen + (speech) Response Gen, all
+# measured from end-of-input to the FIRST TOKEN of the spoken answer (paper Table 3,
+# Qwen2.5-7B, AudioCRAG-Synthetic, P50). The streaming win comes from overlapping
+# the tool call (Query Gen + Tool Results Gen) with still-incoming input; Response
+# Gen always runs after input ends and is never overlappable.
+BLOCK_SECONDS = 0.5            # one word ≈ one ~500 ms block
+
+# Latency decomposition — Table 3 P50 (Qwen2.5-7B, AudioCRAG-Synthetic).
+QUERY_GEN_LATENCY = 0.59          # Table 3: tool query generation
+TOOL_RESULTS_GEN_LATENCY = 2.78   # Table 3: tool result generation (the web-page bottleneck)
+# "Tool use latency" the paper injects + reports = Query Gen + Tool Results Gen.
+# (Table 1 cites this as 3.37s.) This is the portion streaming overlaps with input.
+MOCK_TOOL_LATENCY = QUERY_GEN_LATENCY + TOOL_RESULTS_GEN_LATENCY  # = 3.37s
+RESPONSE_GEN_LATENCY = 2.52       # Table 3: speech response synthesis (first token)
+# Closed Book has no tool references to process, so its first token is faster.
+CLOSED_BOOK_RESPONSE_GEN_LATENCY = 1.34  # Table 1: Closed Book Qwen2.5-7B first token (Syn.)
+
+# Endpoint-detection latency: the wait to confirm the user has *finished* speaking
+# (vs. a mid-utterance pause) before committing to answer. This is the inherent
+# "wait for trailing silence" cost, not a separate VAD module — an end-to-end model
+# like Qwen-Omni detects turn-ends natively but still pays the wait. The paper's
+# *synthetic* numbers EXCLUDE it (Table 3, footnote 1): open/closed book must wait
+# for the endpoint before answering, whereas streaming already fired its query and
+# skips the wait. Default 0.0 stays faithful to AudioCRAG-Synthetic (reproduces
+# Open 5.90 / Streaming 5.32). Set >0 (~0.5–1.0s) to model the human-audio
+# amplification behind the paper's 53.4% human savings (open/closed pay it; streaming skips).
+ENDPOINT_LATENCY = 0.0
+
+# Real async sleep performed by a tool = MOCK_TOOL_LATENCY * TOOL_TIME_SCALE.
+# Keeps eval fast while leaving tasks genuinely in-flight (so cancel-on-new-query
+# is exercised). The latency MATH never uses this real sleep — see metrics.py.
+TOOL_TIME_SCALE = 0.05
+
+# ---- Retrieval ---------------------------------------------------------------
+TOP_K = 5

@@ -1,0 +1,63 @@
+"""Run all three modes over the eval set, judge each answer, write results.jsonl.
+
+Requires ANTHROPIC_API_KEY (live LLM calls for trigger/answer/judge).
+Usage: python scripts/run_eval.py [results.jsonl]
+"""
+import asyncio
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from streamrag import config
+from streamrag.corpus import WebCorpus
+from streamrag.judge import Judge
+from streamrag.llm import LLM
+from streamrag.pipeline import Mode, Pipeline
+from streamrag.response import Responder
+from streamrag.tools import WebTool
+from streamrag.trigger import WebTrigger
+
+MODES: list[Mode] = ["closed_book", "open_book", "streaming"]
+
+
+def load_eval_set() -> list[dict]:
+    with open(config.EVAL_SET, encoding="utf-8") as f:
+        return [json.loads(line) for line in f]
+
+
+async def main() -> None:
+    out_path = sys.argv[1] if len(sys.argv) > 1 else "results.jsonl"
+    items = load_eval_set()
+    print(f"loaded {len(items)} eval items; loading corpus...", file=sys.stderr)
+    corpus = WebCorpus.load(config.SNIPPET_CORPUS)
+
+    llm = LLM()
+    pipeline = Pipeline(WebTool(corpus), WebTrigger(llm), Responder(llm))
+    judge = Judge(llm)
+
+    rows: list[dict] = []
+    for item in items:
+        for mode in MODES:
+            res = await pipeline.run(item, mode)
+            score = await judge.score(item["question"], item["gold_answer"], res.prediction)
+            row = asdict(res)
+            row["score"] = score
+            row["gold_answer"] = item["gold_answer"]
+            row["case_label"] = item.get("case_label")
+            row["domain"] = item.get("domain")
+            rows.append(row)
+            print(f"[{mode:11}] {item['id'][:8]} score={score:+d} "
+                  f"lat={res.user_latency:.2f}s threads={res.max_threads} :: {res.prediction[:60]}",
+                  file=sys.stderr)
+
+    with open(out_path, "w", encoding="utf-8") as f:
+        for row in rows:
+            f.write(json.dumps(row) + "\n")
+    print(f"wrote {len(rows)} rows -> {out_path}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
