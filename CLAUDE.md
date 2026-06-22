@@ -146,6 +146,38 @@ max_threads=1).
 
 _Newest first. Add a dated entry at the end of every session (see §8)._
 
+### 2026-06-18 — Path A: speech-realistic streaming input (TTS + real word timings)
+Built the **input side** of the speech extension (§13 v2.0), local + no GPU. Decision: **Path A
+first**, then Qwen-Omni (Path B, cloud) later. Audio-realism **level (ii)**: real TTS audio + real
+per-word timings drive the 500 ms blocks; the **trigger still gets clean text** — only the *timing*
+(block emission + t_end) comes from the audio.
+
+**Environment finding:** venv is **Python 3.14**. Piper (`piper-tts`) + `faster-whisper` install
+cleanly (onnxruntime / ctranslate2 wheels, **no torch**); **Kokoro does NOT** (torch conflicts) →
+chose **Piper** (TTS) + **faster-whisper** (`base.en`, word-timestamp alignment). Voice:
+`en_US-lessac-medium`.
+
+**Built:** `src/streamrag/audio.py` (light runtime — `WordTiming`/`AudioQuestion` + JSONL loader,
+no heavy imports); `streaming.stream_blocks_from_timings` (500 ms blocks on the real timeline;
+words straddling a boundary excluded per the paper; pause blocks carry unchanged text);
+`scripts/build_audio.py` (heavy deps isolated here: TTS→wav→align→`data/audio/timings.jsonl`);
+pipeline audio-timeline mode (skips pause/unchanged blocks → fewer trigger calls; `commit_time`
+capped at the true `t_end`); `run_eval` loads the cache; config audio section
+(`USE_AUDIO_TIMELINE=True`); `requirements-audio.txt`; `.gitignore data/audio/`;
+`tests/test_audio.py` (5 tests). **28 tests pass.**
+
+**Generated** audio for all 18 items (avg **3.81 s/question** — real speech is shorter + unevenly
+paced vs the flat 0.5 s/word; 3 items hit the even-split fallback where ASR word count ≠ question
+tokens, logged). **Live smoke test** (`a91df871`): commits the final query at block 5 (2.5 s) before
+input ends (3.79 s) → overlap 1.29 s, first-token **4.60 s vs open_book 5.89 s (38.1% tool-latency
+save)**, threads=1, correct answer; trailing filler "can you tell me?" → NO_QUERY (mechanism visible).
+
+**Note:** the real timeline is shorter than the flat model assumed → less overlap room → savings will
+be more modest but **honest**. **Next:** optional full live eval in audio mode (compare vs flat-model
+numbers); then **Path B (Qwen-Omni, cloud)** — its native audio encoder replaces the separate
+faster-whisper ASR; cloud route TBD. Path-B-ready: audio assets + audio-carrying blocks already exist.
+Uncommitted on `main`.
+
 ### 2026-06-17 (session 3) — v2.1 speech-faithful latency model (no speech yet)
 Implemented the §13 v2.1 step: re-aligned the latency math to the paper's **first-token**
 metric and Table-3 decomposition. **Speech input is deliberately deferred** (user chose to skip
@@ -264,8 +296,10 @@ Speech = **two swaps**:
   first-token + optional VAD-skip term) in `config.py` / `metrics.py` / `pipeline.py` / `compare.py`
   + recalibrated tests. Our numbers are now paper-comparable (Open first-token ≈ 5.90).
   `ENDPOINT_LATENCY` term defaults to 0.0 (synthetic-faithful); set >0 to model the human-audio amplification.
-- **v2.0 input (DEFERRED — user chose to skip speech for now):** AudioCRAG-mini — TTS the 18 eval
-  questions, drive blocks from real word timings.
+- **v2.0 input — "Path A" DONE (2026-06-18):** AudioCRAG-mini — Piper TTS of the 18 questions +
+  faster-whisper word timings drive the 500 ms blocks on the real spoken timeline (trigger still
+  gets clean text). Local, no GPU. Built `audio.py` / `build_audio.py` / `stream_blocks_from_timings`
+  + audio-timeline pipeline mode. Audio assets are also the input for the Path B Qwen-Omni swap.
 - **v2.x:** streaming ASR (e.g. faster-whisper) so partials carry real recognition errors (level iii).
 - **v2.2 (deferred):** real speech-in-speech-out model (Qwen-Omni) / self-cascade / modality-gap study —
   the only way to reproduce speech *accuracy*; out of scope for "extend v1."

@@ -73,3 +73,18 @@ TOOL_TIME_SCALE = 0.05
 
 # ---- Retrieval ---------------------------------------------------------------
 TOP_K = 5
+
+# ---- Speech input (Path A) — CLAUDE.md §13 -----------------------------------
+# Path A makes the streaming *input* speech-realistic: each question is rendered to
+# audio (Piper TTS) and per-word timings are recovered by alignment (faster-whisper),
+# so the 500 ms blocks fire on the real spoken timeline (variable pacing + pauses)
+# instead of a flat one-word-per-block. The trigger still receives clean partial
+# text; only the *timing* (block emission + t_end) comes from the audio. The heavy
+# TTS/ASR libs live ONLY in scripts/build_audio.py; the runtime just reads the cache.
+AUDIO_DIR = DATA / "audio"
+AUDIO_TIMINGS = AUDIO_DIR / "timings.jsonl"          # cached per-word timings (built once)
+PIPER_VOICE = AUDIO_DIR / "voices" / "en_US-lessac-medium.onnx"
+WHISPER_MODEL = "base.en"                            # faster-whisper alignment model
+# When True (and a timings cache exists), the streaming pipeline drives blocks from
+# the audio timeline. Falls back to the flat word timeline when timings are missing.
+USE_AUDIO_TIMELINE = True

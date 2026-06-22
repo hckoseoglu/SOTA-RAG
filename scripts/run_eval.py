@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from streamrag import config
+from streamrag.audio import load_audio_timings
 from streamrag.corpus import WebCorpus
 from streamrag.judge import Judge
 from streamrag.llm import LLM
@@ -34,8 +35,14 @@ async def main() -> None:
     print(f"loaded {len(items)} eval items; loading corpus...", file=sys.stderr)
     corpus = WebCorpus.load(config.SNIPPET_CORPUS)
 
+    audio_timings = load_audio_timings() if config.USE_AUDIO_TIMELINE else {}
+    mode_note = (
+        f"audio timeline ({len(audio_timings)} items)" if audio_timings else "flat word timeline"
+    )
+    print(f"streaming input: {mode_note}", file=sys.stderr)
+
     llm = LLM()
-    pipeline = Pipeline(WebTool(corpus), WebTrigger(llm), Responder(llm))
+    pipeline = Pipeline(WebTool(corpus), WebTrigger(llm), Responder(llm), audio_timings=audio_timings)
     judge = Judge(llm)
 
     rows: list[dict] = []

@@ -1,0 +1,11 @@
+# Speech-input build deps (Path A, CLAUDE.md §13) — needed ONLY to run
+# scripts/build_audio.py, which renders the eval questions to audio (Piper TTS) and
+# recovers per-word timings (faster-whisper). The runtime package does NOT import
+# these; it only reads the cached data/audio/timings.jsonl via streamrag.audio.
+#
+# Both install on Python 3.14 (onnxruntime / ctranslate2 wheels; no torch).
+# After installing, download a Piper voice once:
+#   python -m piper.download_voices en_US-lessac-medium
+#   mv en_US-lessac-medium.onnx* data/audio/voices/
+piper-tts>=1.4
+faster-whisper>=1.1

@@ -12,5 +12,9 @@ __pycache__/
 external/
 data/crag_raw/
 
+# Speech assets (Path A): rendered audio, Piper voice, timing cache — rebuilt by
+# scripts/build_audio.py (heavy deps in requirements-audio.txt).
+data/audio/
+
 # OS
 .DS_Store

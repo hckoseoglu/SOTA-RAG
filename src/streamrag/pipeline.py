@@ -16,8 +16,9 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from . import config, metrics
+from .audio import AudioQuestion
 from .response import Responder
-from .streaming import stream_blocks, t_end
+from .streaming import stream_blocks, stream_blocks_from_timings, t_end
 from .thread_manager import ThreadManager
 from .tools import ToolResult, WebTool
 from .trigger import WebTrigger
@@ -53,10 +54,19 @@ class QueryResult:
 
 
 class Pipeline:
-    def __init__(self, web_tool: WebTool, trigger: WebTrigger, responder: Responder) -> None:
+    def __init__(
+        self,
+        web_tool: WebTool,
+        trigger: WebTrigger,
+        responder: Responder,
+        audio_timings: dict[str, AudioQuestion] | None = None,
+    ) -> None:
         self.web_tool = web_tool
         self.trigger = trigger
         self.responder = responder
+        # Path A: when provided (and an item is present), streaming blocks are driven
+        # by the real spoken timeline instead of the flat one-word-per-block clock.
+        self.audio_timings = audio_timings or {}
 
     async def run(self, item: dict, mode: Mode) -> QueryResult:
         if mode == "closed_book":
@@ -108,13 +118,28 @@ class Pipeline:
     # ---- streaming (Model-Triggered) -----------------------------------------
     async def _streaming(self, item: dict) -> QueryResult:
         question, qtime = item["question"], item["query_time"]
-        te = t_end(question)
+        # Path A: drive blocks from the real spoken timeline when audio timings exist.
+        aq = self.audio_timings.get(item["id"]) if config.USE_AUDIO_TIMELINE else None
+        if aq is not None:
+            blocks = stream_blocks_from_timings(aq.words, aq.duration)
+            te = aq.duration
+        else:
+            blocks = stream_blocks(question)
+            te = t_end(question)
+
         tm = ThreadManager(self.web_tool)
         trace: list[BlockDecision] = []
         prev_query: str | None = None
         commit_block: int | None = None
+        last_block: int = 0
+        prev_text: str = ""
 
-        for block in stream_blocks(question):
+        for block in blocks:
+            last_block = block.index
+            # Skip pause/empty blocks: no new words -> decision unchanged (NO_QUERY).
+            if not block.text or block.text == prev_text:
+                continue
+            prev_text = block.text
             q = await self.trigger.streaming_query(block.text, qtime, prev_query)
             trace.append(BlockDecision(block.index, block.text, q or "NO_QUERY"))
             if q is not None and q != prev_query:
@@ -127,12 +152,14 @@ class Pipeline:
         if not tm.fired:
             prev_query = await self.trigger.open_query(question, qtime)
             await tm.submit(prev_query)
-            commit_block = len(trace)
+            commit_block = last_block
 
         result: ToolResult | None = await tm.result()
         prediction = await self.responder.open_book(question, qtime, web=result)
 
-        commit_time = (commit_block or len(trace)) * config.BLOCK_SECONDS
+        # Commit time = the committed block's boundary, capped at the true input end
+        # (the final audio block can extend past where the user actually stopped).
+        commit_time = min((commit_block or last_block) * config.BLOCK_SECONDS, te)
         lat = metrics.streaming_first_token(
             commit_time, te, config.MOCK_TOOL_LATENCY, config.RESPONSE_GEN_LATENCY
         )
