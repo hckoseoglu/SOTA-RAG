@@ -37,6 +37,8 @@ class AudioQuestion:
     duration: float            # total audio length (= t_end on the spoken timeline)
     words: list[WordTiming]
     wav: str | None = None     # path to the rendered audio, if kept
+    asr_text: str | None = None  # raw faster-whisper transcript (for observability)
+    timing: str = "aligned"    # "aligned" (per-word) | "even_split" (fallback, see build_audio)
 
 
 def load_audio_timings(path: Path | str = config.AUDIO_TIMINGS) -> dict[str, AudioQuestion]:
@@ -61,5 +63,7 @@ def load_audio_timings(path: Path | str = config.AUDIO_TIMINGS) -> dict[str, Aud
                 duration=float(row["audio_duration"]),
                 words=words,
                 wav=row.get("wav"),
+                asr_text=row.get("asr_text"),
+                timing=row.get("timing", "aligned"),
             )
     return out

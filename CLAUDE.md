@@ -172,11 +172,23 @@ tokens, logged). **Live smoke test** (`a91df871`): commits the final query at bl
 input ends (3.79 s) → overlap 1.29 s, first-token **4.60 s vs open_book 5.89 s (38.1% tool-latency
 save)**, threads=1, correct answer; trailing filler "can you tell me?" → NO_QUERY (mechanism visible).
 
-**Note:** the real timeline is shorter than the flat model assumed → less overlap room → savings will
-be more modest but **honest**. **Next:** optional full live eval in audio mode (compare vs flat-model
-numbers); then **Path B (Qwen-Omni, cloud)** — its native audio encoder replaces the separate
-faster-whisper ASR; cloud route TBD. Path-B-ready: audio assets + audio-carrying blocks already exist.
-Uncommitted on `main`.
+**Note:** the real timeline is shorter than the flat model assumed → less overlap room → savings are
+more modest but **honest**. Also added `scripts/demo_speech.py` (full per-item walkthrough: TTS heard →
+transcription/timings → block split → streaming decisions → retrieval → answer → latency) + `asr_text`/
+`timing` observability fields in the audio cache + README flow/speech docs.
+
+**Audio-mode eval result (18 items, real spoken timeline; flat-run backed up → `results.flat.jsonl`):**
+closed_book 0.56, **open_book 0.72 == streaming 0.72 (clean accuracy parity)**, threads=1 everywhere.
+The structured judge (session-3 Move 1) closed the flat run's spurious gap — pairing OB vs ST there are
+only **2 divergences and they offset** (`4afd82c6` streaming better +1 vs 0; `33d82fdc` one residual
+judge flip on an identical answer — the case Move 2/dedupe, which we skipped, would remove). Latency:
+P50 **5.69s** (median now saves a little vs flat 5.89), mean 5.61, **8.4% mean tool-latency saving,
+12/18 items save**; best `a91df871` 4.52s (commit@2.5s, 1.37s overlap). Late-disambiguation items
+correctly commit on the last block → 0 saving but all correct. No lock-in. Mechanism loses no accuracy.
+
+**Next:** **Path B (Qwen-Omni, cloud)** — its native audio encoder replaces the separate faster-whisper
+ASR; cloud route TBD. Path-B-ready: audio assets + audio-carrying blocks already exist. (Optional: Move 2
+answer-dedupe to remove the last judge flip.) Uncommitted on `main`.
 
 ### 2026-06-17 (session 3) — v2.1 speech-faithful latency model (no speech yet)
 Implemented the §13 v2.1 step: re-aligned the latency math to the paper's **first-token**

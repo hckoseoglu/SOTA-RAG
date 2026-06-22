@@ -102,6 +102,8 @@ def main() -> None:
             "question": question,
             "audio_duration": round(duration, 3),
             "wav": wav_path.name,
+            "asr_text": " ".join(w[0] for w in asr),   # raw transcript (observability)
+            "timing": "even_split" if used_fallback else "aligned",
             "words": words,
         })
         flag = " [even-split fallback]" if used_fallback else ""
