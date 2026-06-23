@@ -16,7 +16,10 @@ whose native audio encoder replaces the separate ASR — see CLAUDE.md §13.
 """
 from __future__ import annotations
 
+import base64
+import io
 import json
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,6 +42,25 @@ class AudioQuestion:
     wav: str | None = None     # path to the rendered audio, if kept
     asr_text: str | None = None  # raw faster-whisper transcript (for observability)
     timing: str = "aligned"    # "aligned" (per-word) | "even_split" (fallback, see build_audio)
+
+
+def wav_prefix_b64(wav_path: Path | str, seconds: float | None = None) -> str:
+    """Base64-encoded WAV of the prefix [0, seconds] (whole file if seconds is None).
+
+    Path B feeds each streaming block the audio heard *so far* (`[0..t_b]`) to
+    Qwen-Omni; this slices our cached WAVs with the stdlib `wave` module (no torch).
+    """
+    with wave.open(str(wav_path), "rb") as w:
+        fr, ch, sw = w.getframerate(), w.getnchannels(), w.getsampwidth()
+        n = w.getnframes() if seconds is None else min(w.getnframes(), int(seconds * fr))
+        frames = w.readframes(n)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as o:
+        o.setnchannels(ch)
+        o.setsampwidth(sw)
+        o.setframerate(fr)
+        o.writeframes(frames)
+    return base64.b64encode(buf.getvalue()).decode()
 
 
 def load_audio_timings(path: Path | str = config.AUDIO_TIMINGS) -> dict[str, AudioQuestion]:

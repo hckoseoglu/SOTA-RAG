@@ -5,6 +5,7 @@ Usage: python scripts/run_eval.py [results.jsonl]
 """
 import asyncio
 import json
+import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -21,7 +22,8 @@ from streamrag.response import Responder
 from streamrag.tools import WebTool
 from streamrag.trigger import WebTrigger
 
-MODES: list[Mode] = ["closed_book", "open_book", "streaming"]
+# EVAL_MODES / EVAL_LIMIT let a Path-B run stay small (Qwen-on-T4 is slow over the tunnel).
+MODES: list[Mode] = os.environ.get("EVAL_MODES", "closed_book,open_book,streaming").split(",")
 
 
 def load_eval_set() -> list[dict]:
@@ -32,7 +34,10 @@ def load_eval_set() -> list[dict]:
 async def main() -> None:
     out_path = sys.argv[1] if len(sys.argv) > 1 else "results.jsonl"
     items = load_eval_set()
-    print(f"loaded {len(items)} eval items; loading corpus...", file=sys.stderr)
+    limit = int(os.environ.get("EVAL_LIMIT", "0"))
+    if limit:
+        items = items[:limit]
+    print(f"loaded {len(items)} eval items; modes={MODES}; loading corpus...", file=sys.stderr)
     corpus = WebCorpus.load(config.SNIPPET_CORPUS)
 
     audio_timings = load_audio_timings() if config.USE_AUDIO_TIMELINE else {}
@@ -42,7 +47,16 @@ async def main() -> None:
     print(f"streaming input: {mode_note}", file=sys.stderr)
 
     llm = LLM()
-    pipeline = Pipeline(WebTool(corpus), WebTrigger(llm), Responder(llm), audio_timings=audio_timings)
+    # Trigger backend: prompted Claude (default) or Qwen-Omni served on Colab (Path B).
+    if config.TRIGGER_BACKEND == "qwen":
+        from streamrag.qwen_omni import QwenOmniClient, QwenWebTrigger
+        trigger = QwenWebTrigger(QwenOmniClient())
+        print(f"trigger backend: Qwen-Omni @ {config.QWEN_OMNI_URL}", file=sys.stderr)
+    else:
+        trigger = WebTrigger(llm)
+        print("trigger backend: Claude (prompted)", file=sys.stderr)
+
+    pipeline = Pipeline(WebTool(corpus), trigger, Responder(llm), audio_timings=audio_timings)
     judge = Judge(llm)
 
     rows: list[dict] = []

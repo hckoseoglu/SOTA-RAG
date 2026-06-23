@@ -1,0 +1,4 @@
+The attached audio is the user's complete spoken question. Understand what is being asked from the audio, then write ONE concise web search query that can be used to retrieve relevant web pages. Focus on the key entities mentioned (people, works, organizations, locations) and the specific aspect asked about (e.g. dates, awards, relationships, performance metrics). Do not invent any details that are not in the audio; do not just repeat the question verbatim.
+### Query Time
+{query_time}
+Output only the web query. Nothing else.

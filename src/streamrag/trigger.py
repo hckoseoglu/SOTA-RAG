@@ -61,11 +61,16 @@ def parse_web_trigger(raw: str) -> str | None:
 
 
 class WebTrigger:
+    # Claude reads the partial TEXT; it ignores audio (see QwenWebTrigger for the
+    # audio backend). `uses_audio` lets the pipeline know whether to slice audio.
+    uses_audio = False
+
     def __init__(self, llm: LLMClient) -> None:
         self.llm = llm
 
     async def streaming_query(
-        self, partial_text: str, query_time: str, prev_query: str | None
+        self, partial_text: str, query_time: str, prev_query: str | None,
+        audio_b64: str | None = None,
     ) -> str | None:
         """Streaming decision for one block (H.6). None => NO_QUERY (keep prev)."""
         prompt = prompts.fill(
@@ -83,7 +88,9 @@ class WebTrigger:
         )
         return parse_web_trigger(_extract_web_query(raw))
 
-    async def open_query(self, full_text: str, query_time: str) -> str:
+    async def open_query(
+        self, full_text: str, query_time: str, audio_b64: str | None = None
+    ) -> str:
         """Open-book query generation after input ends (H.5). Always a query."""
         prompt = prompts.fill("web_open", query=full_text, query_time=query_time)
         raw = await self.llm.complete(

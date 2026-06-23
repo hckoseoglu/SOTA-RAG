@@ -1,0 +1,7 @@
+The attached audio is the user's spoken question so far (it may be incomplete). Understand what is being asked from the audio, then write ONE concise web search query that can be used to retrieve relevant web pages. Focus on the key entities mentioned (people, works, organizations, locations) and the specific aspect asked about (e.g. dates, awards, relationships, performance metrics). Do not invent any details that are not in the audio; do not just repeat the question verbatim.
+Then compare your query to the previously generated web query ('Previous Result'). If your query conveys essentially the same intent as the Previous Result (i.e. it would retrieve the same relevant pages), output exactly NO_QUERY instead.
+### Query Time
+{query_time}
+Previous Result:
+{prev_web_query}
+Output only the web query, or NO_QUERY. Nothing else.

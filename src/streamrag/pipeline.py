@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from . import config, metrics
-from .audio import AudioQuestion
+from .audio import AudioQuestion, wav_prefix_b64
 from .response import Responder
 from .streaming import stream_blocks, stream_blocks_from_timings, t_end
 from .thread_manager import ThreadManager
@@ -68,6 +68,17 @@ class Pipeline:
         # by the real spoken timeline instead of the flat one-word-per-block clock.
         self.audio_timings = audio_timings or {}
 
+    # ---- audio helpers (Path B: only sliced when the trigger reads audio) ------
+    def _prefix_audio(self, aq: AudioQuestion | None, seconds: float) -> str | None:
+        if not getattr(self.trigger, "uses_audio", False) or aq is None or not aq.wav:
+            return None
+        return wav_prefix_b64(config.AUDIO_DIR / aq.wav, seconds)
+
+    def _full_audio(self, aq: AudioQuestion | None) -> str | None:
+        if not getattr(self.trigger, "uses_audio", False) or aq is None or not aq.wav:
+            return None
+        return wav_prefix_b64(config.AUDIO_DIR / aq.wav, None)
+
     async def run(self, item: dict, mode: Mode) -> QueryResult:
         if mode == "closed_book":
             return await self._closed_book(item)
@@ -99,7 +110,9 @@ class Pipeline:
     # ---- open book -----------------------------------------------------------
     async def _open_book(self, item: dict) -> QueryResult:
         question, qtime = item["question"], item["query_time"]
-        query = await self.trigger.open_query(question, qtime)
+        aq = self.audio_timings.get(item["id"]) if config.USE_AUDIO_TIMELINE else None
+        audio_b64 = self._full_audio(aq)
+        query = await self.trigger.open_query(question, qtime, audio_b64=audio_b64)
         tm = ThreadManager(self.web_tool)
         await tm.submit(query)
         result = await tm.result()
@@ -140,7 +153,9 @@ class Pipeline:
             if not block.text or block.text == prev_text:
                 continue
             prev_text = block.text
-            q = await self.trigger.streaming_query(block.text, qtime, prev_query)
+            # Path B: feed the audio heard so far ([0..t_b]) to an audio trigger.
+            audio_b64 = self._prefix_audio(aq, block.t_emit)
+            q = await self.trigger.streaming_query(block.text, qtime, prev_query, audio_b64=audio_b64)
             trace.append(BlockDecision(block.index, block.text, q or "NO_QUERY"))
             if q is not None and q != prev_query:
                 await tm.submit(q)  # cancel-on-new-query: only one thread runs
@@ -150,7 +165,7 @@ class Pipeline:
         # Fallback: a totally silent trigger never committed — fire the full query
         # at input end (open-book timing) so accuracy isn't lost to a silent trigger.
         if not tm.fired:
-            prev_query = await self.trigger.open_query(question, qtime)
+            prev_query = await self.trigger.open_query(question, qtime, audio_b64=self._full_audio(aq))
             await tm.submit(prev_query)
             commit_block = last_block
 

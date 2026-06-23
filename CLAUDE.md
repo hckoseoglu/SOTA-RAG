@@ -146,6 +146,49 @@ max_threads=1).
 
 _Newest first. Add a dated entry at the end of every session (see §8)._
 
+### 2026-06-23 — Path B trigger working: Qwen-Omni audio trigger integrated end-to-end
+Colab T4 serving **Qwen2.5-Omni-7B 4-bit** (Talker off) is live; smoke tests passed (text + audio;
+audio transcription was perfect). **Key finding:** the *verbatim* H.6 fails on a non-fine-tuned audio
+model — it reads the trailing `### Query` text slot literally ("you haven't provided the question") and
+ignores the attached audio. Fix = an **audio-adapted prompt** (`prompts/web_stream_audio.txt` +
+`web_open_audio.txt`) that foregrounds the audio (the prompted-approximation analogue of the Claude
+structured-output fix, §2). With it the sequential trigger is clean (a91df871: NO_QUERY → commit@blk5 →
+refine → ignores trailing "can you tell me?").
+**Built:** `qwen_omni.py` (`QwenOmniClient` + `QwenWebTrigger`, drop-in for `WebTrigger` via a
+`uses_audio` flag; stateless `/generate` POST, Q_prev in the prompt text); `audio.wav_prefix_b64`
+(stdlib WAV slice `[0..t_b]`); pipeline audio passing (`_prefix_audio`/`_full_audio`, streaming +
+open_book); config flags (`QWEN_OMNI_URL` via env, `TRIGGER_BACKEND`/`ANSWER_BACKEND`); `run_eval`
+backend select + `EVAL_LIMIT`/`EVAL_MODES`; `WebTrigger` signature compat. **28 tests still pass.**
+**Single-item integration smoke** (8163a6f0, streaming, Qwen trigger + Claude answer + judge): committed
+`"animated film 2004 best animated feature"` @ blk 9, **26% tool-latency save, threads=1, score +1**
+("Finding Nemo" — which BOTH Claude runs scored wrong as "The Incredibles"; retrieval variance from the
+different query). `ANSWER_BACKEND=qwen` flag exists but the Qwen responder is not yet implemented
+(trigger-only per user; Claude answers).
+
+**FULL Qwen-trigger eval (open_book + streaming, 18 items → `results.qwen.jsonl`; closed_book skipped per
+user):** **open_book 0.72 == streaming 0.72 (accuracy parity holds with a real speech model)**, threads=1.
+**Streaming saves 13.9% of tool-use latency — MORE than the Claude trigger's 8.4%** (P50 5.44 vs 5.69; mean
+5.42 vs 5.61): Qwen-Omni commits **earlier** on ~8/18 items with several big wins (971dfeb2 35% vs Claude
+5.7%; 8163a6f0 26%; 37d00a45 17% vs ~0% — a *late-disambiguation* item it still got right). 14/18 items
+save (vs 12/18 Claude). OB/ST diverge on 3 items and 2 favor STREAMING (8163a6f0 −1→+1, 4afd82c6 −1→0);
+the 3rd (33d82fdc) is the same residual judge flip on an identical answer. So the audio trigger loses no
+accuracy and trims more latency. Caveats: n=18, single run, *prompted* (not fine-tuned) Qwen — directional,
+not definitive. **Next options:** implement `ANSWER_BACKEND=qwen` (audio-in answer → modality-gap study);
+expand eval set; commit. Uncommitted on `main`.
+
+### 2026-06-22 — Path B kickoff: Qwen-Omni Colab server (notebook only, no local wiring yet)
+Ran the full **audio-mode eval** (result recorded in the 2026-06-18 entry below: clean accuracy parity,
+open_book 0.72 == streaming 0.72). Started **Path B**: serve a real speech model (Qwen2.5-Omni) on cloud
+and swap it in for the prompted-Claude trigger+responder, keeping the harness (pipeline/metrics/BM25/Claude
+judge) local. User has a **Colab T4**. Created `notebooks/qwen_omni_colab.ipynb` — serves **Qwen2.5-Omni-7B
+in 4-bit** (T4 = no bf16; OOM → 3B), **Talker disabled (audio-in/text-out)**, behind a **stateless FastAPI
+`/generate` + ngrok** endpoint `{prompt, audio_b64?, max_new_tokens} -> {text}`. Design point the user
+caught: the trigger conditions on **both** the audio `Q_1:b` **and** the previous query `Q_prev` — `Q_prev`
+is baked into the H.6 prompt by the *local* side (as `trigger.py` already does), so the server stays stateless;
+the Path-B nuance is that H.6's text `{query}` slot is replaced by the attached audio. **Next (awaiting the
+user's PUBLIC_URL):** local `QwenOmniClient` + audio-aware `QwenTrigger`/responder + per-block WAV slicing
+(reuse Path A timings to skip pause blocks) → smoke test → full eval. Uncommitted on `main`.
+
 ### 2026-06-18 — Path A: speech-realistic streaming input (TTS + real word timings)
 Built the **input side** of the speech extension (§13 v2.0), local + no GPU. Decision: **Path A
 first**, then Qwen-Omni (Path B, cloud) later. Audio-realism **level (ii)**: real TTS audio + real

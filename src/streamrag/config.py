@@ -5,6 +5,7 @@ swapped in one place (CLAUDE.md §8).
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 try:
@@ -88,3 +89,15 @@ WHISPER_MODEL = "base.en"                            # faster-whisper alignment 
 # When True (and a timings cache exists), the streaming pipeline drives blocks from
 # the audio timeline. Falls back to the flat word timeline when timings are missing.
 USE_AUDIO_TIMELINE = True
+
+# ---- Path B: Qwen-Omni backend (real speech model served on Colab) — §13 ------
+# The trigger (and, optionally later, the responder) can be swapped from prompted
+# Claude to Qwen2.5-Omni served on Colab (notebooks/qwen_omni_colab.ipynb). The
+# harness stays local; only the model is remote. The ngrok URL is ephemeral, so it
+# comes from the environment (never committed). Qwen reads the partial-utterance
+# AUDIO directly (its native encoder = ASR built in); Q_prev rides in the prompt text.
+QWEN_OMNI_URL = os.environ.get("QWEN_OMNI_URL", "")
+TRIGGER_BACKEND = os.environ.get("TRIGGER_BACKEND", "claude")  # "claude" | "qwen"
+ANSWER_BACKEND = os.environ.get("ANSWER_BACKEND", "claude")    # "claude" | "qwen" (qwen answer = follow-up)
+QWEN_MAX_TOKENS = 64
+QWEN_TIMEOUT = 180.0
